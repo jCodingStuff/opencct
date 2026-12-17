@@ -1,5 +1,10 @@
 # Open Call Center Toolkit
 
+[![CI on dev](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml/badge.svg?branch=dev&event=push)](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml?query=branch%3Adev)
+[![Rust coverage on dev](https://codecov.io/gh/jCodingStuff/opencct/branch/dev/graph/badge.svg?flag=rust)](https://app.codecov.io/gh/jCodingStuff/opencct/tree/dev)
+[![Python docs on dev](https://app.readthedocs.org/projects/opencct/badge/?version=dev)](https://opencct.readthedocs.io/en/dev/)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
+
 `opencct` is a discrete-event simulator for call centers with Rust and Python interfaces. It models multiple call types and agent skill groups, with configurable arrival and service time distributions. You can inspect individual calls and final agent states, or export the call records to CSV or JSON.
 
 The library is under development and its API may change.
@@ -31,7 +36,7 @@ Calls that start service before the cutoff can finish afterward and count as ser
 
 ## Python API
 
-Start with the [Python quickstart](docs/python/quickstart.md) for a one-agent simulation and examples of inspecting and exporting results.
+Start with the [Python quickstart](https://opencct.readthedocs.io/en/dev/python/quickstart/) for a one-agent simulation and examples of inspecting and exporting results.
 
 Use `datetime.timedelta` for fixed durations and the simulation cutoff, or pass numeric seconds as a shortcut. Specify a `TimeUnit` for fitted parameters. For example, `Exponential(rate=2, unit=TimeUnit.MINUTES)` gives a mean interval of 30 seconds.
 
