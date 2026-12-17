@@ -86,6 +86,23 @@ jobs:
             target: x86_64-unknown-linux-gnu
             manylinux: "2_28"
             interpreter: python3.11
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+            interpreter: python3.11
+          - platform: musllinux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            manylinux: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_x86_64
+            interpreter: python3.11
+          - platform: musllinux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            manylinux: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_aarch64
+            interpreter: python3.11
           - platform: macos-arm64
             runner: macos-15
             target: aarch64-apple-darwin
@@ -101,12 +118,18 @@ jobs:
             target: x86_64-pc-windows-msvc
             manylinux: "off"
             interpreter: python
+          - platform: windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            manylinux: "off"
+            interpreter: python
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install uv and activate Python 3.11
+        if: ${{ matrix.manylinux != 'musllinux_1_2' }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
@@ -133,14 +156,30 @@ jobs:
           working-directory: release-source
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
+          container: ${{ matrix.container }}
           args: --release --locked --compatibility pypi -i ${{ matrix.interpreter }} --out wheelhouse
 
       - name: Test the installed wheel
+        if: ${{ matrix.manylinux != 'musllinux_1_2' }}
         shell: bash
         run: |
           uv sync --locked --only-dev
           uv pip install --no-deps release-source/wheelhouse/opencct-*.whl
           uv run --no-sync python -I -m pytest
+
+      - name: Test the installed wheel on Alpine
+        if: ${{ matrix.manylinux == 'musllinux_1_2' }}
+        run: |
+          docker run --rm \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace,readonly" \
+            --workdir /workspace \
+            --env UV_PYTHON=/usr/local/bin/python3.11 \
+            --env UV_PROJECT_ENVIRONMENT=/tmp/opencct-venv \
+            --entrypoint /bin/sh ghcr.io/astral-sh/uv:0.13.17-python3.11-alpine -ec '
+              uv sync --locked --only-dev
+              uv pip install --python /tmp/opencct-venv/bin/python --no-deps release-source/wheelhouse/opencct-*.whl
+              uv run --no-sync python -I -m pytest -p no:cacheprovider
+            '
 
       - name: Upload the tested wheel
         uses: actions/upload-artifact@v7
