@@ -2,9 +2,17 @@
 
 Simulate one agent receiving a call every two seconds. Each call takes three seconds to serve, so a queue starts to build.
 
+## Install
+
+OpenCCT supports Python 3.11 and later.
+
+```sh
+python -m pip install opencct
+```
+
 ## Run the simulation
 
-Save this example as `quickstart.py` in the OpenCCT checkout. Each row of `service_distributions` represents an agent group, and each column represents a call type. Use `None` if an agent group cannot serve a call type.
+Save this example as `quickstart.py`. Each row of `service_distributions` represents an agent group, and each column represents a call type. Use `None` if an agent group cannot serve a call type.
 
 ```python
 from datetime import timedelta
@@ -22,10 +30,10 @@ result = simulate(
 print(result.served, result.waiting, result.average_wait_seconds)
 ```
 
-Run it from the repository root with Rust and `uv`. OpenCCT supports Python 3.11 and later.
+Run the script with the same Python environment where you installed OpenCCT.
 
 ```sh
-uv run --no-project --python 3.12 --with-editable . --reinstall-package opencct python quickstart.py
+python quickstart.py
 ```
 
 The result is `2 1 0.5`. Two calls are served, one is still waiting at the cutoff, and the served calls waited half a second on average.
@@ -53,7 +61,7 @@ result.write_to_csv_file("calls.csv")
 result.write_to_json_file("calls.json")
 ```
 
-`to_columns()` returns the same call fields as the file exports, with elapsed times in seconds and `None` for missing values. Add `--with pandas` or `--with polars` before `python` in the run command to use the corresponding example.
+`to_columns()` returns the same call fields as the file exports, with elapsed times in seconds and `None` for missing values. Install `pandas` or `polars` in the same Python environment to use the corresponding example.
 
 ```python
 import pandas as pd

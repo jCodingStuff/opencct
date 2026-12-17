@@ -1,28 +1,47 @@
 # Open Call Center Toolkit
 
-[![CI on dev](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml/badge.svg?branch=dev&event=push)](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml?query=branch%3Adev)
-[![Rust coverage on dev](https://codecov.io/gh/jCodingStuff/opencct/branch/dev/graph/badge.svg?flag=rust)](https://app.codecov.io/gh/jCodingStuff/opencct/tree/dev)
-[![Python docs on dev](https://app.readthedocs.org/projects/opencct/badge/?version=dev)](https://opencct.readthedocs.io/en/dev/)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/opencct)](https://pypi.org/project/opencct/)
+[![crates.io](https://img.shields.io/crates/v/opencct)](https://crates.io/crates/opencct)
+[![CI](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml?query=branch%3Amain)
+[![Rust coverage](https://codecov.io/gh/jCodingStuff/opencct/branch/main/graph/badge.svg?flag=rust)](https://app.codecov.io/gh/jCodingStuff/opencct/tree/main)
+[![Python docs](https://app.readthedocs.org/projects/opencct/badge/?version=latest)](https://opencct.readthedocs.io/en/latest/)
+[![Rust docs](https://docs.rs/opencct/badge.svg)](https://docs.rs/opencct/)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/jCodingStuff/opencct/blob/main/LICENSE)
 
 `opencct` is a discrete-event simulator for call centers with Rust and Python interfaces. It models multiple call types and agent skill groups, with configurable arrival and service time distributions. You can inspect individual calls and final agent states, or export the call records to CSV or JSON.
 
 The library is under development and its API may change.
 
+## Install
+
+Install OpenCCT in a Python 3.11 or newer environment.
+
+```sh
+python -m pip install opencct
+```
+
+To use OpenCCT in a Rust project, add the crate with Cargo.
+
+```sh
+cargo add opencct
+```
+
+[Python quickstart](https://opencct.readthedocs.io/en/latest/python/quickstart/) · [Rust API reference](https://docs.rs/opencct/)
+
 ## Run a staffing comparison
 
 Both examples simulate one hour of Sales and Support calls. Each plan has four Sales-only agents and either two or four cross-trained agents. The plans see the same seeded arrivals, with fixed service times of two minutes for Sales and three minutes for Support.
 
-Run the [Rust example](examples/staffing.rs) from the repository root.
+Run the [Rust example](https://github.com/jCodingStuff/opencct/blob/main/examples/staffing.rs) from the repository root.
 
 ```sh
 cargo run --example staffing
 ```
 
-Run the [Python example](examples/staffing.py) from the same directory with Rust and `uv`.
+After installing the Python package, run the [Python example](https://github.com/jCodingStuff/opencct/blob/main/examples/staffing.py) from the repository root.
 
 ```sh
-uv run --no-project --python 3.12 --with-editable . --reinstall-package opencct python examples/staffing.py
+python examples/staffing.py
 ```
 
 Both commands produce the same results.
@@ -36,7 +55,7 @@ Calls that start service before the cutoff can finish afterward and count as ser
 
 ## Python API
 
-Start with the [Python quickstart](https://opencct.readthedocs.io/en/dev/python/quickstart/) for a one-agent simulation and examples of inspecting and exporting results.
+Start with the [Python quickstart](https://opencct.readthedocs.io/en/latest/python/quickstart/) for a one-agent simulation and examples of inspecting and exporting results.
 
 Use `datetime.timedelta` for fixed durations and the simulation cutoff, or pass numeric seconds as a shortcut. Specify a `TimeUnit` for fitted parameters. For example, `Exponential(rate=2, unit=TimeUnit.MINUTES)` gives a mean interval of 30 seconds.
 
@@ -67,4 +86,3 @@ To analyze calls in memory, pass `result.to_columns()` to `pandas.DataFrame` or 
 
 - Built-in service-level reporting and staffing optimization
 - Caller abandonment
-- Publication on PyPI
