@@ -142,7 +142,7 @@ To rehearse the workflow itself, install [`act`](https://nektosact.com/installat
 
 ### Rust Coverage
 
-CI measures coverage with the default `f64` feature, prints a summary in the job log, and attaches the LCOV report as the `rust-coverage` artifact. To print a summary locally, install the same tools and run the coverage command.
+CI measures coverage with the default `f64` feature, prints a summary in the job log, and attaches the LCOV report as the `rust-coverage` artifact. The Rust job uploads the same report to Codecov under the `rust` flag. To print a summary locally, install the same tools and run the coverage command.
 
 ```sh
 rustup component add --toolchain stable llvm-tools

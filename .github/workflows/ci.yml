@@ -19,6 +19,9 @@ jobs:
   rust:
     name: Rust
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,12 +52,20 @@ jobs:
           cargo +stable llvm-cov --locked --lcov --output-path "$RUNNER_TEMP/rust-coverage.info"
           cargo +stable llvm-cov report
 
-      - name: Upload Rust coverage
+      - name: Upload Rust coverage artifact
         uses: actions/upload-artifact@v7
         with:
           name: rust-coverage
           path: ${{ runner.temp }}/rust-coverage.info
           if-no-files-found: error
+
+      - name: Upload Rust coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: ${{ runner.temp }}/rust-coverage.info
+          disable_search: true
+          flags: rust
 
       - name: Run statistical tests
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.statistical_tests }}
