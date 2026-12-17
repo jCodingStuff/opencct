@@ -1,0 +1,129 @@
+name: Release build
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/release-build.yml
+      - Cargo.toml
+      - Cargo.lock
+      - bindings/python/Cargo.toml
+      - pyproject.toml
+      - uv.lock
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: Rust crate and Python source distribution
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and select Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          python-version: "3.11"
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Package and verify the Rust crate
+        run: cargo package --locked -p opencct
+
+      - name: Build the Python source distribution
+        run: uv build --sdist --out-dir dist
+
+      - name: Upload the Rust crate
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-crate
+          path: target/package/opencct-*.crate
+          if-no-files-found: error
+
+      - name: Upload the Python source distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-sdist
+          path: dist/opencct-*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: Python wheel (${{ matrix.platform }})
+    needs: sources
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            interpreter: python3.11
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            manylinux: "off"
+            interpreter: python
+          - platform: windows-x86_64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            manylinux: "off"
+            interpreter: python
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and activate Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          python-version: "3.11"
+          activate-environment: true
+
+      - name: Download the Python source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: python-sdist
+          path: dist
+
+      - name: Extract the Python source distribution
+        shell: bash
+        run: |
+          mkdir release-source
+          tar -xzf dist/opencct-*.tar.gz --strip-components=1 -C release-source
+
+      - name: Build the wheel from the source distribution
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.16.0
+          rust-toolchain: stable
+          working-directory: release-source
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --compatibility pypi -i ${{ matrix.interpreter }} --out wheelhouse
+
+      - name: Test the installed wheel
+        shell: bash
+        run: |
+          uv sync --locked --only-dev
+          uv pip install --no-deps release-source/wheelhouse/opencct-*.whl
+          uv run --no-sync python -I -m pytest
+
+      - name: Upload the tested wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: release-source/wheelhouse/opencct-*.whl
+          if-no-files-found: error
