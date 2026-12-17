@@ -1,6 +1,6 @@
 //! Normal distribution
 
-use rand::RngCore;
+use rand::Rng;
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction, algorithms::zignor::scaled_zignor_method};
@@ -17,11 +17,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Normal};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Normal::new(5.0, 1.0, TimeUnit::Millis);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -53,7 +53,7 @@ impl Normal {
 }
 
 impl Distribution for Normal {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
         let raw = scaled_zignor_method(rng, self.mu, self.sigma);
         self.unit.to(raw.max(0.0))
     }
@@ -78,11 +78,11 @@ impl Distribution for Normal {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, NormalTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = NormalTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -130,7 +130,7 @@ impl Distribution for NormalTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the standard deviation <= 0
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (mu, sigma) = self.get_parameters_at(at);
         let raw = scaled_zignor_method(rng, mu, sigma);
         self.unit.to(raw.max(0.0))
@@ -155,7 +155,7 @@ impl Distribution for NormalTV {
 mod tests {
     use super::*;
     use crate::test_utils::{BasicStatistics, assert_close};
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::rngs::StdRng;
 
     mod normal {
         use super::*;
@@ -163,7 +163,7 @@ mod tests {
         #[test]
         fn samples_positive() {
             let dist = Normal::new(0.5, 2.0, TimeUnit::Millis);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..100 {
                 let sample = dist.sample_at_t0(&mut rng);
@@ -188,7 +188,7 @@ mod tests {
             let sigma = 2.0;
 
             let dist = Normal::new(mu, sigma, TimeUnit::Millis);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             let samples = dist.sample_n_at_t0(N_SAMPLES, &mut rng);
 
             let stats = BasicStatistics::compute(&samples);
@@ -213,7 +213,7 @@ mod tests {
                 Box::new(|t| 2.0 + TimeUnit::Millis.from(t) * 0.05),
                 TimeUnit::Millis,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for i in 0..10 {
                 let t = Duration::from_secs(i);
@@ -235,7 +235,7 @@ mod tests {
                 Box::new(|t| 2.0 + TimeUnit::Millis.from(t) * 0.05),
                 TimeUnit::Millis,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_mill in [0, 5, 10] {
                 let t = Duration::from_millis(t_mill);

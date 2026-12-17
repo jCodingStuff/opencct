@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      statistical_tests:
+        description: Run statistical tests for f64 and f32
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy,llvm-tools --no-self-update
+
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo +stable clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Test with f64
+        run: cargo +stable test --locked
+
+      - name: Test with f32
+        run: cargo +stable test --locked --no-default-features --features f32
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+
+      - name: Measure Rust coverage
+        run: |
+          cargo +stable llvm-cov --locked --lcov --output-path "$RUNNER_TEMP/rust-coverage.info"
+          cargo +stable llvm-cov report
+
+      - name: Upload Rust coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-coverage
+          path: ${{ runner.temp }}/rust-coverage.info
+          if-no-files-found: error
+
+      - name: Run statistical tests
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.statistical_tests }}
+        run: |
+          cargo +stable test --locked --lib -- --ignored
+          cargo +stable test --locked --lib --no-default-features --features f32 -- --ignored
+
+  python:
+    name: Python 3.11
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and select Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          python-version: "3.11"
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Build Python wheel
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/wheels"
+
+      - name: Install test dependencies and wheel
+        run: |
+          uv sync --locked --only-dev
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/wheels/opencct-*.whl
+
+      - name: Test the installed wheel
+        run: .venv/bin/python -I -m pytest

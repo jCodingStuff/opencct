@@ -1,6 +1,6 @@
 //! Log-normal distribution
 
-use rand::RngCore;
+use rand::Rng;
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction, algorithms::zignor::scaled_zignor_method};
@@ -16,11 +16,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, LogNormal};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = LogNormal::new(5.0, 1.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -52,7 +52,7 @@ impl LogNormal {
 }
 
 impl Distribution for LogNormal {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
         let x = scaled_zignor_method(rng, self.mu, self.sigma);
         self.unit.to(x.exp())
     }
@@ -78,11 +78,11 @@ impl Distribution for LogNormal {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, LogNormalTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = LogNormalTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -130,7 +130,7 @@ impl Distribution for LogNormalTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the logarithm of scale <= 0
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (mu, sigma) = self.get_parameters_at(at);
         let x = scaled_zignor_method(rng, mu, sigma);
         self.unit.to(x.exp())
@@ -159,7 +159,7 @@ impl Distribution for LogNormalTV {
 mod tests {
     use super::*;
     use crate::test_utils::{BasicStatistics, assert_close};
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::rngs::StdRng;
 
     mod lognormal {
         use super::*;
@@ -167,7 +167,7 @@ mod tests {
         #[test]
         fn samples_positive() {
             let dist = LogNormal::new(0.0, 1.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..100 {
                 let sample = dist.sample_at_t0(&mut rng);
@@ -192,7 +192,7 @@ mod tests {
             const N_SAMPLES: usize = 500_000;
 
             let dist = LogNormal::new(mu, sigma, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             let samples: Vec<_> = dist.sample_n_at_t0(N_SAMPLES, &mut rng);
 
@@ -214,7 +214,7 @@ mod tests {
         #[test]
         fn samples_positive() {
             let dist = LogNormalTV::new(Box::new(|_| 0.0), Box::new(|_| 1.0), TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for i in 0..10 {
                 let t = Duration::from_secs(i);
@@ -236,7 +236,7 @@ mod tests {
                 Box::new(|_| 0.25),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 4, 8] {
                 let t = Duration::from_secs(t_sec);

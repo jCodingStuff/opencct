@@ -1,6 +1,6 @@
 //! Exponential distribution
 
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt, distr::Open01};
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction};
@@ -10,11 +10,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Exponential};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Exponential::new(1.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -43,8 +43,9 @@ impl Exponential {
 }
 
 impl Distribution for Exponential {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
-        let raw = -rng.random::<Float>().ln() / self.lambda;
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
+        let uniform = rng.sample::<Float, _>(Open01);
+        let raw = -uniform.ln() / self.lambda;
         self.unit.to(raw)
     }
 
@@ -61,11 +62,11 @@ impl Distribution for Exponential {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, ExponentialTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = ExponentialTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     TimeUnit::Seconds,
@@ -103,9 +104,10 @@ impl Distribution for ExponentialTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the rate parameter <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let lambda = self.get_lambda_at(at);
-        let raw = -rng.random::<Float>().ln() / lambda;
+        let uniform = rng.sample::<Float, _>(Open01);
+        let raw = -uniform.ln() / lambda;
         self.unit.to(raw)
     }
 
@@ -127,8 +129,19 @@ impl Distribution for ExponentialTV {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::{BasicStatistics, assert_close};
-    use rand::{SeedableRng, rngs::StdRng};
+    use crate::test_utils::{BasicStatistics, ZeroRng, assert_close};
+    use rand::rngs::StdRng;
+
+    #[test]
+    fn sampling_handles_zero_rng_words() {
+        let exponential = Exponential::new(2.0, TimeUnit::Seconds);
+        let exponential_tv = ExponentialTV::new(Box::new(|_| 2.0), TimeUnit::Seconds);
+        let distributions: [&dyn Distribution; 2] = [&exponential, &exponential_tv];
+
+        for distribution in distributions {
+            assert!(distribution.sample_at_t0(&mut ZeroRng) > Duration::ZERO);
+        }
+    }
 
     mod exponential {
         use super::*;
@@ -142,14 +155,14 @@ mod tests {
         #[test]
         fn smoke_sample() {
             let dist = Exponential::new(1.5, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             let _ = dist.sample_at_t0(&mut rng);
         }
 
         #[test]
         fn values_are_finite() {
             let dist = Exponential::new(1.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..10_000 {
                 let x = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -166,7 +179,7 @@ mod tests {
 
             let lambda = 2.0;
             let dist = Exponential::new(lambda, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             let samples = dist.sample_n_at_t0(N_SAMPLES, &mut rng);
 
@@ -196,7 +209,7 @@ mod tests {
                 Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             let _ = dist.sample_at_t0(&mut rng);
             let _ = dist.sample(Duration::from_secs(5), &mut rng);
         }
@@ -205,7 +218,7 @@ mod tests {
         #[should_panic]
         fn invalid_lambda_panics() {
             let dist = ExponentialTV::new(Box::new(|_| 0.0), TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             dist.sample_at_t0(&mut rng);
         }
 
@@ -220,7 +233,7 @@ mod tests {
                 Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 5, 10] {
                 let t = Duration::from_secs(t_sec);

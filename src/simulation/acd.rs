@@ -25,7 +25,7 @@ pub trait Acd {
 /// Simple FIFO + Longest Idle ACD implementation.
 ///
 /// For new calls: assigns to the agent who has been idle the longest.
-/// For idle agents: assigns the call that has been waiting the longest (FIFO).
+/// For idle agents: assigns the compatible call that has been waiting the longest (FIFO).
 #[derive(Clone, Debug, Default)]
 pub struct FifoLongestIdleAcd;
 

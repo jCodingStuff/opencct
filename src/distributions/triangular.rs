@@ -1,6 +1,6 @@
 //! Triangular distribution
 
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt};
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction};
@@ -11,11 +11,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Triangular};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Triangular::new(1.0, 4.0, 1.5, TimeUnit::Hours);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -61,7 +61,7 @@ impl Triangular {
 }
 
 impl Distribution for Triangular {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
         let u = rng.random::<Float>();
         let raw = if u < self.fc {
             self.a + (u * (self.b - self.a) * (self.c - self.a)).sqrt()
@@ -91,11 +91,11 @@ impl Distribution for Triangular {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, TriangularTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = TriangularTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -151,7 +151,7 @@ impl Distribution for TriangularTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time `a < 0` or `c < a` or `b < c` or `b < a`
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (a, b, c) = self.get_parameters_at(at);
         let u = rng.random::<Float>();
         let raw = if u < (c - a) / (b - a) {
@@ -193,7 +193,7 @@ mod tests {
         #[test]
         fn smoke_test_sampling() {
             let dist = Triangular::new(1.0, 5.0, 3.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..10 {
                 let v = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -264,7 +264,7 @@ mod tests {
                 Box::new(|_| 3.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..10 {
                 let v = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -287,7 +287,7 @@ mod tests {
                 Box::new(|t| 0.65 * TimeUnit::Seconds.from(t) + 0.89),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 5, 10] {
                 let t = Duration::from_secs(t_sec);

@@ -3,9 +3,9 @@
 //! [A simple method for generating gamma variables](https://doi.acm.org/10.1145/358407.358414).
 //! *ACM Transactions on Mathematical Software (TOMS)*, 26(3), 363-372.
 
-use rand::Rng;
+use rand::{Rng, RngExt};
 
-use super::{inv_sqrt, zignor::zignor_method};
+use super::zignor::{zignor_abs_bound, zignor_method};
 use crate::Float;
 
 /// Marsaglia-Tsang Method struct
@@ -27,7 +27,7 @@ impl MarsagliaTsang {
         Self {
             alpha,
             d,
-            c: inv_sqrt(9.0 * d),
+            c: 1.0 / (9.0 * d).sqrt(),
         }
     }
 
@@ -39,6 +39,46 @@ impl MarsagliaTsang {
     /// # Returns
     /// A random variable that has a gamma distribution with shape `alpha` and scale `theta`
     pub fn sample_from_setup<R: Rng + ?Sized>(&self, rng: &mut R, theta: Float) -> Float {
+        let (v, uniform) = self.sample_terms(rng);
+        self.scale_sample(theta, v, uniform)
+    }
+
+    /// Upper bound for samples at the configured precision and given scale.
+    pub fn sample_bound(&self, theta: Float) -> Float {
+        let v = 1.0 + self.c * zignor_abs_bound();
+        self.scale_sample(theta, v * v * v, 1.0 - Float::EPSILON / 2.0)
+    }
+
+    /// Draws two gamma variates and returns the first as a fraction of their sum.
+    pub(crate) fn sample_ratio(&self, other: &Self, rng: &mut dyn Rng) -> Float {
+        let (vx, ux) = self.sample_terms(rng);
+        let (vy, uy) = other.sample_terms(rng);
+        let x = self.scale_sample(1.0, vx, ux);
+        let y = other.scale_sample(1.0, vy, uy);
+        let total = x + y;
+        if total.is_finite() && total >= Float::MIN_POSITIVE {
+            return x / total;
+        }
+
+        // Compare the log variates before exponentiating. Scaling the log
+        // difference keeps the terms finite even for very small shapes.
+        let scale = self.alpha.min(other.alpha).min(1.0);
+        let log_ratio = scale * (other.d.ln() + vy.ln() - self.d.ln() - vx.ln())
+            + uy.ln() * (scale / other.alpha)
+            - ux.ln() * (scale / self.alpha);
+        1.0 / (1.0 + (log_ratio / scale).exp())
+    }
+
+    fn scale_sample(&self, theta: Float, v: Float, uniform: Float) -> Float {
+        let correction = if self.alpha < 1.0 {
+            uniform.powf(1.0 / self.alpha)
+        } else {
+            1.0
+        };
+        theta * self.d * v * correction
+    }
+
+    fn sample_terms<R: Rng + ?Sized>(&self, rng: &mut R) -> (Float, Float) {
         let (mut x, mut v, mut u);
         loop {
             x = zignor_method(rng);
@@ -53,14 +93,12 @@ impl MarsagliaTsang {
             if u < 1.0 - 0.0331 * x * x * x * x
                 || u.ln() < 0.5 * x * x + self.d * (1.0 - v + v.ln())
             {
-                return theta
-                    * self.d
-                    * v
-                    * if self.alpha < 1.0 {
-                        rng.random::<Float>().powf(1.0 / self.alpha)
-                    } else {
-                        1.0
-                    };
+                let uniform = if self.alpha < 1.0 {
+                    rng.random::<Float>().max(Float::EPSILON / 2.0)
+                } else {
+                    1.0
+                };
+                return (v, uniform);
             }
         }
     }

@@ -1,6 +1,6 @@
 //! Module for probability distributions used in call center simulations.
 
-use rand::RngCore;
+use rand::Rng;
 use std::time::Duration;
 
 use crate::Float;
@@ -54,14 +54,14 @@ pub trait Distribution {
     /// * `rng` - Random number generator
     /// # Returns
     /// * [Duration] - Sampled value from the distribution.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration;
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration;
 
     /// Sample a value from the distribution at time 0
     /// # Arguments
     /// * `rng` - Random number generator
     /// # Returns
     /// [Duration] - Sampled value from the distribution.
-    fn sample_at_t0(&self, rng: &mut dyn RngCore) -> Duration {
+    fn sample_at_t0(&self, rng: &mut dyn Rng) -> Duration {
         self.sample(Duration::ZERO, rng)
     }
 
@@ -72,7 +72,7 @@ pub trait Distribution {
     /// * `rng` - Random number generator
     /// # Returns
     /// * A vector of [Duration] - Sampled values from the distribution.
-    fn sample_n(&self, n: usize, at: Duration, rng: &mut dyn RngCore) -> Vec<Duration> {
+    fn sample_n(&self, n: usize, at: Duration, rng: &mut dyn Rng) -> Vec<Duration> {
         (0..n).map(|_| self.sample(at, rng)).collect()
     }
 
@@ -82,12 +82,18 @@ pub trait Distribution {
     /// * `rng` - Random number generator
     /// # Returns
     /// * A vector of [Duration] - Sampled values from the distribution.
-    fn sample_n_at_t0(&self, n: usize, rng: &mut dyn RngCore) -> Vec<Duration> {
+    fn sample_n_at_t0(&self, n: usize, rng: &mut dyn Rng) -> Vec<Duration> {
         self.sample_n(n, Duration::ZERO, rng)
     }
 }
 
 pub mod algorithms;
+
+pub mod constant;
+pub use constant::Constant;
+
+pub mod empirical;
+pub use empirical::Empirical;
 
 pub mod uniform;
 pub use uniform::Uniform;

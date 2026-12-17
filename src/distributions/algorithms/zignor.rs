@@ -3,8 +3,8 @@
 //! [An Improved Ziggurat Method to Generate Normal Random Samples](https://www.doornik.com/research/ziggurat.pdf).
 //! University of Oxford.
 
-use once_cell::sync::Lazy;
-use rand::Rng;
+use rand::{Rng, RngExt};
+use std::sync::LazyLock;
 
 use crate::Float;
 
@@ -48,16 +48,23 @@ impl ZignorTables {
 }
 
 /// Singleton for Zignor Tables
-static ZIGNOR_TABLES: Lazy<ZignorTables> = Lazy::new(ZignorTables::build);
+static ZIGNOR_TABLES: LazyLock<ZignorTables> = LazyLock::new(ZignorTables::build);
 
 fn normal_tail<R: Rng + ?Sized>(rng: &mut R, min: Float, negative: bool) -> Float {
-    let mut x = rng.random::<Float>().ln() / min;
-    let mut y = rng.random::<Float>().ln();
+    let min_draw = Float::EPSILON / 2.0;
+    let mut x = rng.random::<Float>().max(min_draw).ln() / min;
+    let mut y = rng.random::<Float>().max(min_draw).ln();
     while -2.0 * y < x * x {
-        x = rng.random::<Float>().ln() / min;
-        y = rng.random::<Float>().ln();
+        x = rng.random::<Float>().max(min_draw).ln() / min;
+        y = rng.random::<Float>().max(min_draw).ln();
     }
     if negative { x - min } else { min - x }
+}
+
+/// Upper bound for the absolute value of a ZIGNOR draw at the configured precision.
+pub fn zignor_abs_bound() -> Float {
+    // The tail accepts x only when its square is at most -2 ln(y).
+    ZIGNOR_R + (-2.0 * (Float::EPSILON / 2.0).ln()).sqrt()
 }
 
 /// Zignor Method
@@ -110,6 +117,36 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use rand::rngs::StdRng;
+
+    #[test]
+    fn tail_handles_zero_draws() {
+        struct TailRng {
+            draws: std::array::IntoIter<u64, 4>,
+        }
+
+        impl rand::TryRng for TailRng {
+            type Error = std::convert::Infallible;
+
+            fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+                self.try_next_u64().map(|bits| (bits >> 32) as u32)
+            }
+
+            fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+                Ok(self.draws.next().expect("unexpected RNG draw"))
+            }
+
+            fn try_fill_bytes(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+                unreachable!("tail sampler uses only integer draws")
+            }
+        }
+
+        let half = 1_u64 << 63;
+        let mut rng = TailRng {
+            draws: [0, 0, half, half].into_iter(),
+        };
+        let sample = normal_tail(&mut rng, ZIGNOR_R, false);
+        assert!(sample >= ZIGNOR_R && sample <= zignor_abs_bound());
+    }
 
     #[test]
     #[ignore]

@@ -10,21 +10,41 @@ use crate::Float;
 use crate::distributions::Distribution;
 use crate::simulation::AgentType;
 use crate::time::TimeUnit;
-use rand::RngCore;
+use rand::Rng;
 use std::fs::File;
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 /// Result of a simulation run.
 pub struct SimulationResult {
-    /// All calls that were processed during the simulation.
+    /// All calls that arrived before the cutoff, including calls still waiting.
     calls: Vec<Call>,
     /// All agents in the simulation.
     agents: Vec<Agent>,
 }
 
+/// A call and its assigned agent group in the simulation's export format.
+#[derive(serde::Serialize)]
+pub struct CallRecord {
+    /// Unique call ID.
+    pub call_id: CallId,
+    /// Index of the call type.
+    pub call_type: CallType,
+    /// Elapsed time in seconds when the call arrived.
+    pub arrival_time_seconds: Float,
+    /// Elapsed time in seconds when service began, if it began.
+    pub service_start_time_seconds: Option<Float>,
+    /// Elapsed time in seconds when service ended, if it ended.
+    pub service_end_time_seconds: Option<Float>,
+    /// ID of the assigned agent, if any.
+    pub assigned_agent_id: Option<AgentId>,
+    /// Index of the assigned agent's skill group, if any.
+    pub assigned_agent_type: Option<AgentType>,
+}
+
 impl SimulationResult {
-    /// Returns a reference to all calls in the simulation.
+    /// Returns all arrivals, including calls still waiting at the cutoff.
     pub fn calls(&self) -> &[Call] {
         &self.calls
     }
@@ -32,6 +52,23 @@ impl SimulationResult {
     /// Returns a reference to all agents in the simulation.
     pub fn agents(&self) -> &[Agent] {
         &self.agents
+    }
+
+    /// Returns call records in arrival order, with elapsed times in seconds.
+    pub fn call_records(&self) -> impl Iterator<Item = CallRecord> + '_ {
+        let time_unit = TimeUnit::Seconds;
+        self.calls.iter().map(move |call| CallRecord {
+            call_id: call.id(),
+            call_type: call.call_type(),
+            arrival_time_seconds: time_unit.from(call.arrival_time()),
+            service_start_time_seconds: call.service_start_time().map(|t| time_unit.from(t)),
+            service_end_time_seconds: call.service_end_time().map(|t| time_unit.from(t)),
+            assigned_agent_id: call.assigned_agent_id(),
+            assigned_agent_type: call
+                .assigned_agent_id()
+                .and_then(|agent_id| self.agents.get(agent_id))
+                .map(Agent::agent_type),
+        })
     }
 
     /// Writes the simulation calls to a CSV file.
@@ -51,7 +88,7 @@ impl SimulationResult {
     /// - Writing to the file fails
     pub fn write_to_csv_file(
         &self,
-        file_path: &str,
+        file_path: impl AsRef<Path>,
         separator: Option<char>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         #[derive(serde::Serialize)]
@@ -65,46 +102,40 @@ impl SimulationResult {
             assigned_agent_type: String,
         }
 
-        // Check if file already exists
-        if Path::new(file_path).exists() {
-            return Err(format!("File already exists: {}", file_path).into());
+        let separator = separator.unwrap_or(',');
+        if !separator.is_ascii() {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidInput, "CSV separator must be ASCII").into(),
+            );
         }
 
-        // Create the file
-        let file = File::create(file_path)?;
-
-        // Create CSV writer with specified separator
-        let separator = separator.unwrap_or(',');
+        let file = create_output_file(file_path.as_ref())?;
         let mut wtr = csv::WriterBuilder::new()
             .delimiter(separator as u8)
             .from_writer(file);
 
-        // Write each call using serde serialization
-        let time_unit = TimeUnit::Seconds;
-        for call in &self.calls {
-            let row = CallCsvRow {
-                call_id: call.id(),
-                call_type: call.call_type(),
-                arrival_time_seconds: time_unit.from(call.arrival_time()),
-                service_start_time_seconds: call
-                    .service_start_time()
-                    .map(|t| time_unit.from(t).to_string())
+        for row in self.call_records() {
+            wtr.serialize(CallCsvRow {
+                call_id: row.call_id,
+                call_type: row.call_type,
+                arrival_time_seconds: row.arrival_time_seconds,
+                service_start_time_seconds: row
+                    .service_start_time_seconds
+                    .map(|t| t.to_string())
                     .unwrap_or_default(),
-                service_end_time_seconds: call
-                    .service_end_time()
-                    .map(|t| time_unit.from(t).to_string())
+                service_end_time_seconds: row
+                    .service_end_time_seconds
+                    .map(|t| t.to_string())
                     .unwrap_or_default(),
-                assigned_agent_id: call
-                    .assigned_agent_id()
+                assigned_agent_id: row
+                    .assigned_agent_id
                     .map(|a| a.to_string())
                     .unwrap_or_default(),
-                assigned_agent_type: call
-                    .assigned_agent_id()
-                    .and_then(|agent_id| self.agents.get(agent_id))
-                    .map(|agent| agent.agent_type().to_string())
+                assigned_agent_type: row
+                    .assigned_agent_type
+                    .map(|a| a.to_string())
                     .unwrap_or_default(),
-            };
-            wtr.serialize(row)?;
+            })?;
         }
 
         wtr.flush()?;
@@ -125,57 +156,41 @@ impl SimulationResult {
     /// - The file already exists
     /// - The file cannot be created
     /// - Writing to the file fails
-    pub fn write_to_json_file(&self, file_path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        #[derive(serde::Serialize)]
-        struct CallJsonRow {
-            call_id: CallId,
-            call_type: CallType,
-            arrival_time_seconds: Float,
-            service_start_time_seconds: Option<Float>,
-            service_end_time_seconds: Option<Float>,
-            assigned_agent_id: Option<AgentId>,
-            assigned_agent_type: Option<AgentType>,
-        }
-
-        // Check if file already exists
-        if Path::new(file_path).exists() {
-            return Err(format!("File already exists: {}", file_path).into());
-        }
-
-        // Convert calls to JSON rows
-        let time_unit = TimeUnit::Seconds;
-        let rows: Vec<CallJsonRow> = self
-            .calls
-            .iter()
-            .map(|call| CallJsonRow {
-                call_id: call.id(),
-                call_type: call.call_type(),
-                arrival_time_seconds: time_unit.from(call.arrival_time()),
-                service_start_time_seconds: call.service_start_time().map(|t| time_unit.from(t)),
-                service_end_time_seconds: call.service_end_time().map(|t| time_unit.from(t)),
-                assigned_agent_id: call.assigned_agent_id(),
-                assigned_agent_type: call
-                    .assigned_agent_id()
-                    .and_then(|agent_id| self.agents.get(agent_id))
-                    .map(|agent| agent.agent_type()),
-            })
-            .collect();
-
-        // Serialize to JSON and write to file
+    pub fn write_to_json_file(
+        &self,
+        file_path: impl AsRef<Path>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let rows: Vec<_> = self.call_records().collect();
         let json = serde_json::to_string(&rows)?;
-        std::fs::write(file_path, json)?;
+        create_output_file(file_path.as_ref())?.write_all(json.as_bytes())?;
 
         Ok(())
     }
 }
 
-/// Runs a discrete event simulation until the specified stop time.
+fn create_output_file(path: &Path) -> io::Result<File> {
+    File::create_new(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("File already exists: {}", path.display()),
+            )
+        } else {
+            error
+        }
+    })
+}
+
+/// Runs a discrete-event simulation with a cutoff for arrivals and service starts.
 ///
-/// Uses index-based lookups for O(1) performance during simulation. Call types and
-/// agent types are identified by their indices in the provided slices.
+/// Calls already in service can finish at or after the cutoff. Calls still waiting
+/// at the cutoff are included in the result with no assigned agent or service times.
+///
+/// Call types and agent types are identified by their indices in the provided slices.
 ///
 /// # Arguments
-/// * `arrival_distributions` - Arrival time distributions for each call type.
+/// * `arrival_distributions` - Interarrival time distributions for each call type.
+///   Each distribution is sampled at time zero and again at each arrival of that type.
 ///   Index represents the call type ID.
 /// * `agents_per_type` - Number of agents to create for each agent type.
 ///   Index represents the agent type ID.
@@ -184,10 +199,10 @@ impl SimulationResult {
 ///   a call type.
 /// * `acd` - Automatic Call Distributor for routing decisions.
 /// * `rng` - Random number generator for sampling distributions.
-/// * `stop_time` - When to stop generating new call arrivals.
+/// * `stop_time` - Exclusive cutoff for call arrivals and service starts.
 ///
 /// # Returns
-/// * `SimulationResult` containing all processed calls and agents.
+/// * `SimulationResult` containing all arrivals and the final agent states.
 ///
 /// # Panics
 /// Panics if:
@@ -200,7 +215,7 @@ pub fn simulate(
     agents_per_type: &[u32],
     service_distributions: &[&[Option<&dyn Distribution>]],
     acd: &dyn Acd,
-    rng: &mut dyn RngCore,
+    rng: &mut dyn Rng,
     stop_time: Duration,
 ) -> SimulationResult {
     // Validate arrival distributions
@@ -320,22 +335,23 @@ pub fn simulate(
             EventType::ServiceEnd { call_id, agent_id } => {
                 calls[*call_id].end_service(current_time);
                 let agent = &mut agents[*agent_id];
-                let agent_type = agent.agent_type();
                 agent.end_service(current_time);
 
                 if current_time >= stop_time {
                     continue;
                 }
-                let Some(call_id) = call_queue.dequeue() else {
+                let agent_services = service_distributions[agent.agent_type()];
+                let Some(call_id) = call_queue
+                    .dequeue_matching(|id| agent_services[calls[id].call_type()].is_some())
+                else {
                     continue;
                 };
                 let call = &mut calls[call_id];
-                let call_type = call.call_type();
 
                 call.start_service(current_time, *agent_id);
                 agent.start_service(call_id);
-                let service_time = service_distributions[agent_type][call_type]
-                    .unwrap()
+                let service_time = agent_services[call.call_type()]
+                    .expect("queued call must be compatible with the agent")
                     .sample(current_time, rng);
                 event_queue.push(Event::service_end(
                     current_time + service_time,
@@ -352,6 +368,111 @@ pub fn simulate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::distributions::Constant;
+    use crate::simulation::acd::FifoLongestIdleAcd;
+    use rand::{SeedableRng, rngs::StdRng};
+
+    const ONE_SECOND: Constant = Constant::new(Duration::from_secs(1));
+
+    #[test]
+    fn test_simulate_queued_calls_use_oldest_compatible_call() {
+        struct ScheduledArrivals(&'static [u64]);
+
+        impl Distribution for ScheduledArrivals {
+            fn sample(&self, time: Duration, _rng: &mut dyn Rng) -> Duration {
+                self.0
+                    .iter()
+                    .copied()
+                    .map(Duration::from_secs)
+                    .find(|&arrival| arrival > time)
+                    .map_or(Duration::from_secs(100), |arrival| arrival - time)
+            }
+        }
+
+        let sales_arrivals = ScheduledArrivals(&[1, 4, 5]);
+        let support_arrivals = ScheduledArrivals(&[2, 3, 6]);
+        let sales_service = Constant::new(Duration::from_secs(6));
+        let support_service = Constant::new(Duration::from_secs(10));
+        let service_distributions: &[&[Option<&dyn Distribution>]] = &[
+            &[Some(&sales_service), None],
+            &[None, Some(&support_service)],
+        ];
+        let mut rng = StdRng::seed_from_u64(0);
+
+        let result = simulate(
+            &[&sales_arrivals, &support_arrivals],
+            &[1, 1],
+            service_distributions,
+            &FifoLongestIdleAcd::new(),
+            &mut rng,
+            Duration::from_secs(40),
+        );
+
+        let assignments: Vec<_> = result
+            .calls()
+            .iter()
+            .map(|call| {
+                (
+                    call.assigned_agent_id(),
+                    call.service_start_time().map(|time| time.as_secs()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            assignments,
+            [
+                (Some(0), Some(1)),
+                (Some(1), Some(2)),
+                (Some(1), Some(12)),
+                (Some(0), Some(7)),
+                (Some(0), Some(13)),
+                (Some(1), Some(22)),
+            ]
+        );
+        assert!(
+            result
+                .calls()
+                .iter()
+                .all(|call| call.service_end_time().is_some())
+        );
+    }
+
+    #[test]
+    fn test_simulate_cutoff_leaves_queue_waiting_and_finishes_active_service() {
+        let stop_time = Duration::from_secs(5);
+
+        for (service_seconds, completion_second) in [(4, 5), (5, 6)] {
+            let service = Constant::new(Duration::from_secs(service_seconds));
+            let mut rng = StdRng::seed_from_u64(0);
+            let result = simulate(
+                &[&ONE_SECOND],
+                &[1],
+                &[&[Some(&service)]],
+                &FifoLongestIdleAcd::new(),
+                &mut rng,
+                stop_time,
+            );
+
+            let calls = result.calls();
+            assert_eq!(calls.len(), 4);
+            for (call, arrival_second) in calls.iter().zip(1..=4) {
+                assert_eq!(call.arrival_time(), Duration::from_secs(arrival_second));
+            }
+
+            assert_eq!(calls[0].service_start_time(), Some(Duration::from_secs(1)));
+            assert_eq!(
+                calls[0].service_end_time(),
+                Some(Duration::from_secs(completion_second))
+            );
+            assert!(result.agents()[0].is_idle());
+
+            for call in &calls[1..] {
+                assert_eq!(call.assigned_agent_id(), None);
+                assert_eq!(call.service_start_time(), None);
+                assert_eq!(call.service_end_time(), None);
+            }
+        }
+    }
 
     #[test]
     fn test_write_to_csv_file() {
@@ -514,14 +635,6 @@ mod tests {
         assert!(err.unwrap_err().to_string().contains("already exists"));
     }
 
-    // Helper mock distribution for validation tests
-    struct MockDistribution;
-    impl Distribution for MockDistribution {
-        fn sample(&self, _time: Duration, _rng: &mut dyn RngCore) -> Duration {
-            Duration::from_secs(1)
-        }
-    }
-
     // Helper mock ACD for validation tests
     struct MockAcd;
     impl Acd for MockAcd {
@@ -552,10 +665,9 @@ mod tests {
     #[test]
     #[should_panic(expected = "At least one agent is required in the simulation")]
     fn test_simulate_no_agents() {
-        let dist = MockDistribution;
-        let arrival_distributions: &[&dyn Distribution] = &[&dist];
+        let arrival_distributions: &[&dyn Distribution] = &[&ONE_SECOND];
         let agents_per_type: &[u32] = &[0];
-        let row: &[Option<&dyn Distribution>] = &[Some(&dist)];
+        let row: &[Option<&dyn Distribution>] = &[Some(&ONE_SECOND)];
         let service_distributions: &[&[Option<&dyn Distribution>]] = &[row];
         let acd = MockAcd;
         let mut rng = rand::rng();
@@ -575,10 +687,9 @@ mod tests {
         expected = "Service distributions rows (1) must match number of agent types (2)"
     )]
     fn test_simulate_service_distributions_wrong_rows() {
-        let dist = MockDistribution;
-        let arrival_distributions: &[&dyn Distribution] = &[&dist];
+        let arrival_distributions: &[&dyn Distribution] = &[&ONE_SECOND];
         let agents_per_type: &[u32] = &[1, 1];
-        let row: &[Option<&dyn Distribution>] = &[Some(&dist)];
+        let row: &[Option<&dyn Distribution>] = &[Some(&ONE_SECOND)];
         let service_distributions: &[&[Option<&dyn Distribution>]] = &[row];
         let acd = MockAcd;
         let mut rng = rand::rng();
@@ -598,10 +709,9 @@ mod tests {
         expected = "Service distributions columns for agent type 0 (1) must match number of call types (2)"
     )]
     fn test_simulate_service_distributions_wrong_columns() {
-        let dist = MockDistribution;
-        let arrival_distributions: &[&dyn Distribution] = &[&dist, &dist];
+        let arrival_distributions: &[&dyn Distribution] = &[&ONE_SECOND, &ONE_SECOND];
         let agents_per_type: &[u32] = &[1];
-        let row: &[Option<&dyn Distribution>] = &[Some(&dist)];
+        let row: &[Option<&dyn Distribution>] = &[Some(&ONE_SECOND)];
         let service_distributions: &[&[Option<&dyn Distribution>]] = &[row];
         let acd = MockAcd;
         let mut rng = rand::rng();
@@ -621,8 +731,7 @@ mod tests {
         expected = "Call type 0 cannot be handled: no agent type with agents can serve it"
     )]
     fn test_simulate_call_type_cannot_be_handled_no_distribution() {
-        let dist = MockDistribution;
-        let arrival_distributions: &[&dyn Distribution] = &[&dist];
+        let arrival_distributions: &[&dyn Distribution] = &[&ONE_SECOND];
         let agents_per_type: &[u32] = &[1];
         let row: &[Option<&dyn Distribution>] = &[None];
         let service_distributions: &[&[Option<&dyn Distribution>]] = &[row];
@@ -644,10 +753,9 @@ mod tests {
         expected = "Call type 0 cannot be handled: no agent type with agents can serve it"
     )]
     fn test_simulate_call_type_cannot_be_handled_no_agents_of_type() {
-        let dist = MockDistribution;
-        let arrival_distributions: &[&dyn Distribution] = &[&dist];
+        let arrival_distributions: &[&dyn Distribution] = &[&ONE_SECOND];
         let agents_per_type: &[u32] = &[0, 1];
-        let row1: &[Option<&dyn Distribution>] = &[Some(&dist)];
+        let row1: &[Option<&dyn Distribution>] = &[Some(&ONE_SECOND)];
         let row2: &[Option<&dyn Distribution>] = &[None];
         let service_distributions: &[&[Option<&dyn Distribution>]] = &[row1, row2];
         let acd = MockAcd;

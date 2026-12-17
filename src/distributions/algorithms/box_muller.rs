@@ -3,7 +3,7 @@
 //! [A note on the generation of random normal deviates](https://doi.org/10.1214%2Faoms%2F1177706645).
 //! *The annals of mathematical statistics*, 29(2), 610-611.
 
-use rand::Rng;
+use rand::{Rng, RngExt};
 use std::f64::consts::{PI, SQRT_2};
 
 use crate::Float;

@@ -34,6 +34,15 @@ impl Queue {
         self.calls.pop_front()
     }
 
+    /// Removes the first matching call, preserving the order of the other calls.
+    pub(super) fn dequeue_matching(
+        &mut self,
+        matches: impl FnMut(CallId) -> bool,
+    ) -> Option<CallId> {
+        let position = self.calls.iter().copied().position(matches)?;
+        self.calls.remove(position)
+    }
+
     /// Returns the call at the front of the queue without removing it.
     /// Returns `None` if the queue is empty.
     pub fn peek(&self) -> Option<CallId> {
@@ -63,12 +72,7 @@ impl Queue {
     /// Removes a specific call from the queue (e.g., for call abandonment).
     /// Returns `true` if the call was found and removed, `false` otherwise.
     pub fn remove(&mut self, call_id: CallId) -> bool {
-        if let Some(pos) = self.calls.iter().position(|&id| id == call_id) {
-            self.calls.remove(pos);
-            true
-        } else {
-            false
-        }
+        self.dequeue_matching(|id| id == call_id).is_some()
     }
 }
 

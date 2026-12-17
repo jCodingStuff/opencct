@@ -1,12 +1,21 @@
 //! Beta distribution
 
-use rand::RngCore;
+use rand::Rng;
 use std::time::Duration;
 
 use super::{
     Distribution, TimeVaryingParameterFunction, algorithms::marsaglia_tsang::MarsagliaTsang,
 };
 use crate::{Float, time::TimeUnit};
+
+fn mean_fraction(alpha: Float, beta: Float) -> Float {
+    let sum = alpha + beta;
+    if sum.is_finite() {
+        alpha / sum
+    } else {
+        (alpha / 2.0) / (alpha / 2.0 + beta / 2.0)
+    }
+}
 
 /// Beta distribution.
 ///
@@ -18,11 +27,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Beta};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Beta::new(1.0, 3.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -67,14 +76,13 @@ impl Beta {
 }
 
 impl Distribution for Beta {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
-        let x = self.method_alpha.sample_from_setup(rng, 1.0);
-        let y = self.method_beta.sample_from_setup(rng, 1.0);
-        self.unit.to(x / (x + y))
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
+        self.unit
+            .to(self.method_alpha.sample_ratio(&self.method_beta, rng))
     }
 
     fn mean(&self, _: Duration) -> Duration {
-        self.unit.to(self.alpha / (self.alpha + self.beta))
+        self.unit.to(mean_fraction(self.alpha, self.beta))
     }
 
     fn variance(&self, _: Duration) -> Duration {
@@ -95,11 +103,11 @@ impl Distribution for Beta {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, BetaTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = BetaTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -150,11 +158,11 @@ impl Distribution for BetaTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time either of the shape parameters is <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (alpha, beta) = self.get_parameters_at(at);
-        let x = MarsagliaTsang::sample(rng, alpha, 1.0);
-        let y = MarsagliaTsang::sample(rng, beta, 1.0);
-        self.unit.to(x / (x + y))
+        let method_alpha = MarsagliaTsang::setup(alpha);
+        let method_beta = MarsagliaTsang::setup(beta);
+        self.unit.to(method_alpha.sample_ratio(&method_beta, rng))
     }
 
     /// See [Distribution::mean]
@@ -162,7 +170,7 @@ impl Distribution for BetaTV {
     /// This function will panic if at the requested time either of the shape parameters is <= 0.
     fn mean(&self, at: Duration) -> Duration {
         let (alpha, beta) = self.get_parameters_at(at);
-        self.unit.to(alpha / (alpha + beta))
+        self.unit.to(mean_fraction(alpha, beta))
     }
 
     /// See [Distribution::variance]
@@ -181,13 +189,23 @@ mod tests {
     use crate::test_utils::{BasicStatistics, assert_close};
     use rand::{SeedableRng, rngs::StdRng};
 
+    #[test]
+    fn gamma_ratio_stays_defined_at_extreme_shapes() {
+        let mut rng = StdRng::seed_from_u64(42);
+        let tiny = Beta::new(Float::MIN_POSITIVE, Float::MIN_POSITIVE, TimeUnit::Seconds);
+        let large = Beta::new(Float::MAX, Float::MAX, TimeUnit::Seconds);
+        let sample = tiny.sample_at_t0(&mut rng);
+        assert!(sample.is_zero() || sample == Duration::from_secs(1));
+        assert_eq!(large.mean_at_t0(), Duration::from_millis(500));
+        assert_eq!(large.sample_at_t0(&mut rng), Duration::from_millis(500));
+    }
     mod beta {
         use super::*;
 
         #[test]
         fn samples_in_bounds() {
             let dist = Beta::new(2.0, 5.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             for _ in 0..100 {
                 let val = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
                 assert!(
@@ -215,7 +233,7 @@ mod tests {
             let alpha = 2.0;
             let beta = 5.0;
             let dist = Beta::new(alpha, beta, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             const N: usize = 500_000;
 
             let samples = dist.sample_n_at_t0(N, &mut rng);
@@ -242,7 +260,7 @@ mod tests {
                 Box::new(|t| 2.0 + TimeUnit::Seconds.from(t) * 0.5),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             for i in 0..10 {
                 let t = Duration::from_secs(i);
                 let val = TimeUnit::Seconds.from(dist.sample(t, &mut rng));
@@ -261,7 +279,7 @@ mod tests {
                 Box::new(|t| 2.0 + TimeUnit::Seconds.from(t) * 0.5),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             const N: usize = 500_000;
 
             for t_sec in [0, 5, 10, 20] {

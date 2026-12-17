@@ -2,7 +2,7 @@
 //!
 //! Erlang is just a Gamma with an integer shape parameter
 
-use rand::RngCore;
+use rand::Rng;
 use std::time::Duration;
 
 use super::{
@@ -20,11 +20,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, GammaErlang};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = GammaErlang::new(1.0, 3.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -66,7 +66,7 @@ impl GammaErlang {
 }
 
 impl Distribution for GammaErlang {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
         let raw = self.method.sample_from_setup(rng, self.theta);
         self.unit.to(raw)
     }
@@ -90,11 +90,11 @@ impl Distribution for GammaErlang {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, GammaErlangTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = GammaErlangTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -145,7 +145,7 @@ impl Distribution for GammaErlangTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the shape or scale are <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (alpha, theta) = self.get_parameters_at(at);
         let raw = MarsagliaTsang::sample(rng, alpha, theta);
         self.unit.to(raw)
@@ -172,7 +172,7 @@ impl Distribution for GammaErlangTV {
 mod tests {
     use super::*;
     use crate::test_utils::{BasicStatistics, assert_close};
-    use rand::{SeedableRng, rngs::StdRng};
+    use rand::rngs::StdRng;
 
     mod gamma_erlang {
         use super::*;
@@ -192,14 +192,14 @@ mod tests {
         #[test]
         fn smoke_sample() {
             let dist = GammaErlang::new(2.0, 3.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             let _ = dist.sample_at_t0(&mut rng);
         }
 
         #[test]
         fn values_are_finite() {
             let dist = GammaErlang::new(3.0, 2.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..10_000 {
                 let x = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -215,7 +215,7 @@ mod tests {
             let alpha = 2.0;
             let theta = 3.0;
             let dist = GammaErlang::new(alpha, theta, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             let samples = dist.sample_n_at_t0(N_SAMPLES, &mut rng);
 
@@ -237,7 +237,7 @@ mod tests {
         #[test]
         fn smoke_sample_tv() {
             let dist = GammaErlangTV::new(Box::new(|_| 2.0), Box::new(|_| 3.0), TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             let _ = dist.sample_at_t0(&mut rng);
             let _ = dist.sample(Duration::from_secs(5), &mut rng);
         }
@@ -252,7 +252,7 @@ mod tests {
                 Box::new(|t| 0.2 * TimeUnit::Seconds.from(t) + 1.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 5, 10] {
                 let t = Duration::from_secs(t_sec);

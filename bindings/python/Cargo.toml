@@ -1,0 +1,15 @@
+[package]
+name = "opencct-python"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+opencct = { path = "../.." }
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
+rand.workspace = true

@@ -12,7 +12,7 @@ OpenCCT is currently under active development. APIs are subject to change, and w
 
 - Rust (latest stable version recommended)
 - Git
-- Python 3.7+ (for pre-commit hooks)
+- Python (optional, for [pre-commit](https://pre-commit.com/#installation))
 
 ### Setting Up Your Development Environment
 
@@ -28,7 +28,7 @@ OpenCCT is currently under active development. APIs are subject to change, and w
    pre-commit install
    ```
 
-   This will automatically run `cargo fmt`, `cargo check`, and `cargo clippy` before each commit.
+   The hooks run `cargo fmt`, `cargo check`, and `cargo clippy` for Rust changes and `actionlint` for GitHub Actions workflow changes.
 
 3. **Build the project:**
    ```bash
@@ -118,11 +118,62 @@ Add ACD routing with priority matrix
 cargo test
 
 # Run all tests including statistical tests
-cargo test -- --ignored --test-threads=1
+cargo test -- --include-ignored
 
 # Run tests for a specific module
 cargo test distributions::uniform
 ```
+
+To include the statistical suite in a manual [CI run](.github/workflows/ci.yml), enable **Run statistical tests for f64 and f32** in the **Run workflow** dialog.
+
+### Checking CI Locally
+
+The [pre-commit configuration](.pre-commit-config.yaml) pins `actionlint`. Run the pinned hook directly when editing the [CI workflow](.github/workflows/ci.yml).
+
+```sh
+pre-commit run actionlint --files .github/workflows/ci.yml
+```
+
+For a standalone installation on macOS, use `brew install actionlint` and run `actionlint .github/workflows/ci.yml`.
+
+For day-to-day verification, lint the workflow and run its Cargo commands directly. Docker is optional. To test the Cargo commands in Linux, use a slim [official Rust image](https://hub.docker.com/_/rust).
+
+To rehearse the workflow itself, install [`act`](https://nektosact.com/installation/index.html) with Homebrew or as a [GitHub CLI extension](https://nektosact.com/installation/gh.html), and start Docker. The general-purpose runner image includes tools for many workflows. A smaller [custom runner image](https://nektosact.com/usage/runners.html#use-an-alternative-runner-image) can work if it provides Rustup, a compiler and linker, and the tools required by the workflow's actions.
+
+### Rust Coverage
+
+CI measures coverage with the default `f64` feature, prints a summary in the job log, and attaches the LCOV report as the `rust-coverage` artifact. To print a summary locally, install the same tools and run the coverage command.
+
+```sh
+rustup component add --toolchain stable llvm-tools
+cargo +stable install cargo-llvm-cov --version 0.9.4 --locked
+cargo +stable llvm-cov --locked
+```
+
+### Python Development
+
+Install the Python binding and its development tools with [uv](https://docs.astral.sh/uv/). Ruff handles formatting and linting, ty checks types, and pytest runs the Python tests.
+
+```sh
+uv sync --locked --python 3.12
+uv run --locked ruff format --check
+uv run --locked ruff check
+uv run --locked ty check
+uv run --locked pytest
+```
+
+After changing Rust code, rebuild the editable Python extension with `uv sync --locked --reinstall-package opencct`.
+
+### Python Documentation
+
+From the repository root, preview the docs or run a strict build with [Zensical](https://zensical.org/docs/).
+
+```sh
+uv run --locked --only-group docs zensical serve
+uv run --locked --only-group docs zensical build --strict
+```
+
+The site builds from Markdown, Python source, and type stubs. The static output is written to `site/`.
 
 ### Writing Tests
 

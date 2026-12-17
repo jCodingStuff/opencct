@@ -1,6 +1,6 @@
 //! Pareto distribution
 
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt, distr::OpenClosed01};
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction};
@@ -11,11 +11,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Pareto};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Pareto::new(1.0, 3.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -47,8 +47,9 @@ impl Pareto {
 }
 
 impl Distribution for Pareto {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
-        let raw = self.xm / rng.random::<Float>().powf(1.0 / self.alpha);
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
+        let uniform = rng.sample::<Float, _>(OpenClosed01);
+        let raw = self.xm / uniform.powf(1.0 / self.alpha);
         self.unit.to(raw)
     }
 
@@ -76,11 +77,11 @@ impl Distribution for Pareto {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, ParetoTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = ParetoTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -131,9 +132,10 @@ impl Distribution for ParetoTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the shape or scale are <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (xm, alpha) = self.get_parameters_at(at);
-        let raw = xm / rng.random::<Float>().powf(1.0 / alpha);
+        let uniform = rng.sample::<Float, _>(OpenClosed01);
+        let raw = xm / uniform.powf(1.0 / alpha);
         self.unit.to(raw)
     }
 
@@ -167,8 +169,23 @@ impl Distribution for ParetoTV {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::{BasicStatistics, assert_close};
+    use crate::test_utils::{BasicStatistics, ZeroRng, assert_close};
     use rand::{SeedableRng, rngs::StdRng};
+
+    // A shape greater than four gives the variance estimator a finite variance.
+    const MOMENT_TEST_SHAPE: Float = 6.0;
+    const MOMENT_TEST_SAMPLES: usize = 100_000;
+
+    #[test]
+    fn sampling_handles_zero_rng_words() {
+        let pareto = Pareto::new(1.0, 3.0, TimeUnit::Seconds);
+        let pareto_tv = ParetoTV::new(Box::new(|_| 1.0), Box::new(|_| 3.0), TimeUnit::Seconds);
+        let distributions: [&dyn Distribution; 2] = [&pareto, &pareto_tv];
+
+        for distribution in distributions {
+            assert!(distribution.sample_at_t0(&mut ZeroRng) >= Duration::from_secs(1));
+        }
+    }
 
     mod pareto {
         use super::*;
@@ -176,7 +193,7 @@ mod tests {
         #[test]
         fn samples_above_xm() {
             let dist = Pareto::new(1.0, 3.0, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             for _ in 0..100 {
                 let val = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
                 assert!(val >= 1.0, "Sample {val} should be >= xm");
@@ -198,12 +215,9 @@ mod tests {
         #[test]
         #[ignore]
         fn mean_and_variance() {
-            let xm = 1.0;
-            let alpha = 3.0;
-            let dist = Pareto::new(xm, alpha, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
-            const N: usize = 1_000_000;
-            let samples = dist.sample_n_at_t0(N, &mut rng);
+            let dist = Pareto::new(1.0, MOMENT_TEST_SHAPE, TimeUnit::Seconds);
+            let mut rng = StdRng::seed_from_u64(42);
+            let samples = dist.sample_n_at_t0(MOMENT_TEST_SAMPLES, &mut rng);
 
             let stats = BasicStatistics::compute(&samples);
 
@@ -227,7 +241,7 @@ mod tests {
                 Box::new(|_| 2.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             for i in 0..10 {
                 let t = Duration::from_secs(i);
                 let val = TimeUnit::Seconds.from(dist.sample(t, &mut rng));
@@ -240,20 +254,32 @@ mod tests {
         }
 
         #[test]
-        #[ignore]
-        fn mean_and_variance_time_varying() {
+        fn reports_moments_for_shape_three() {
             let dist = ParetoTV::new(
                 Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.2),
                 Box::new(|_| 3.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
-            const N: usize = 1_000_000;
+            let at = Duration::from_secs(20);
+
+            assert_eq!(dist.mean(at), Duration::from_millis(7500));
+            assert_eq!(dist.variance(at), Duration::from_millis(18_750));
+        }
+
+        #[test]
+        #[ignore]
+        fn mean_and_variance_time_varying() {
+            let dist = ParetoTV::new(
+                Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.2),
+                Box::new(|_| MOMENT_TEST_SHAPE),
+                TimeUnit::Seconds,
+            );
+            let mut rng = StdRng::seed_from_u64(42);
 
             // test at multiple time points
             for secs in [0, 5, 10, 20] {
                 let t = Duration::from_secs(secs);
-                let samples = dist.sample_n(N, t, &mut rng);
+                let samples = dist.sample_n(MOMENT_TEST_SAMPLES, t, &mut rng);
 
                 let stats = BasicStatistics::compute(&samples);
 

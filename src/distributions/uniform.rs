@@ -1,6 +1,6 @@
 //! Uniform distribution
 
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt};
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction};
@@ -10,11 +10,11 @@ use crate::{Float, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Uniform};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Uniform::new(1.0, 3.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -46,7 +46,7 @@ impl Uniform {
 }
 
 impl Distribution for Uniform {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
         let raw = self.min + (self.max - self.min) * rng.random::<Float>();
         self.unit.to(raw)
     }
@@ -66,11 +66,11 @@ impl Distribution for Uniform {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, UniformTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = UniformTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -120,7 +120,7 @@ impl Distribution for UniformTV {
     /// # Panic
     /// This function will panic if at the requested time the lower bound is higher than the upper one
     /// or if any of the bounds <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (min, max) = self.get_bounds_at(at);
         let raw = min + (max - min) * rng.random::<Float>();
         self.unit.to(raw)
@@ -161,7 +161,7 @@ mod tests {
             let low = 1.0;
             let high = 3.0;
             let dist = Uniform::new(low, high, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..100 {
                 let sample = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -182,7 +182,7 @@ mod tests {
         fn min_equals_max_returns_constant() {
             let value = 7.5;
             let dist = Uniform::new(value, value, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..10 {
                 let sample = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -225,7 +225,7 @@ mod tests {
                 Box::new(move |_| high),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for _ in 0..100 {
                 let sample = TimeUnit::Seconds.from(dist.sample_at_t0(&mut rng));
@@ -244,7 +244,7 @@ mod tests {
                 Box::new(move |t| TimeUnit::Seconds.from(t) + offset),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for i in 0..5 {
                 let t = Duration::from_secs(i);
@@ -266,7 +266,7 @@ mod tests {
         #[should_panic]
         fn invalid_bounds_panics() {
             let dist = UniformTV::new(Box::new(|_| 5.0), Box::new(|_| 2.0), TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
             dist.sample_at_t0(&mut rng);
         }
 
@@ -278,7 +278,7 @@ mod tests {
                 Box::new(move |_| value),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for i in 0..10 {
                 let t = Duration::from_secs(i);
@@ -297,7 +297,7 @@ mod tests {
                 Box::new(|t| 0.8 * TimeUnit::Seconds.from(t) + 1.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 5, 10] {
                 let t = Duration::from_secs(t_sec);

@@ -1,6 +1,6 @@
 //! Weibull distribution
 
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt, distr::Open01};
 use std::time::Duration;
 
 use super::{Distribution, TimeVaryingParameterFunction};
@@ -11,11 +11,11 @@ use crate::{Float, math::gamma, time::TimeUnit};
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, Weibull};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = Weibull::new(1.0, 3.0, TimeUnit::Seconds);
 /// let sample = dist.sample_at_t0(&mut rng);
 /// println!("Sampled value: {:?}", sample);
@@ -50,8 +50,9 @@ impl Weibull {
 }
 
 impl Distribution for Weibull {
-    fn sample(&self, _: Duration, rng: &mut dyn RngCore) -> Duration {
-        let raw = self.lambda * (-rng.random::<Float>().ln()).powf(1.0 / self.k);
+    fn sample(&self, _: Duration, rng: &mut dyn Rng) -> Duration {
+        let uniform = rng.sample::<Float, _>(Open01);
+        let raw = self.lambda * (-uniform.ln()).powf(1.0 / self.k);
         self.unit.to(raw)
     }
 
@@ -72,11 +73,11 @@ impl Distribution for Weibull {
 /// # Example
 /// ```
 /// use std::time::Duration;
-/// use rand::{rngs::StdRng, SeedableRng};
+/// use rand::rngs::StdRng;
 /// use opencct::distributions::{Distribution, WeibullTV};
 /// use opencct::TimeUnit;
 ///
-/// let mut rng = StdRng::from_os_rng();
+/// let mut rng = rand::make_rng::<StdRng>();
 /// let dist = WeibullTV::new(
 ///     Box::new(|t| 1.0 + TimeUnit::Seconds.from(t) * 0.1),
 ///     Box::new(|t| 3.0 + TimeUnit::Seconds.from(t) * 0.1),
@@ -125,9 +126,10 @@ impl Distribution for WeibullTV {
     /// See [Distribution::sample]
     /// # Panic
     /// This function will panic if at the requested time the shape or scale are <= 0.
-    fn sample(&self, at: Duration, rng: &mut dyn RngCore) -> Duration {
+    fn sample(&self, at: Duration, rng: &mut dyn Rng) -> Duration {
         let (lambda, k) = self.get_parameters_at(at);
-        let raw = lambda * (-rng.random::<Float>().ln()).powf(1.0 / k);
+        let uniform = rng.sample::<Float, _>(Open01);
+        let raw = lambda * (-uniform.ln()).powf(1.0 / k);
         self.unit.to(raw)
     }
 
@@ -153,8 +155,19 @@ impl Distribution for WeibullTV {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::{BasicStatistics, assert_close};
+    use crate::test_utils::{BasicStatistics, ZeroRng, assert_close};
     use rand::{SeedableRng, rngs::StdRng};
+
+    #[test]
+    fn sampling_handles_zero_rng_words() {
+        let weibull = Weibull::new(2.0, 1.5, TimeUnit::Seconds);
+        let weibull_tv = WeibullTV::new(Box::new(|_| 2.0), Box::new(|_| 1.5), TimeUnit::Seconds);
+        let distributions: [&dyn Distribution; 2] = [&weibull, &weibull_tv];
+
+        for distribution in distributions {
+            assert!(distribution.sample_at_t0(&mut ZeroRng) > Duration::ZERO);
+        }
+    }
 
     mod weibull {
 
@@ -175,7 +188,7 @@ mod tests {
             let lambda: Float = 2.0;
             let k: Float = 1.5;
             let dist = Weibull::new(lambda, k, TimeUnit::Seconds);
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             let samples = dist.sample_n_at_t0(N_SAMPLES, &mut rng);
 
@@ -224,7 +237,7 @@ mod tests {
                 Box::new(|t| 0.2 * TimeUnit::Seconds.from(t) + 1.0),
                 TimeUnit::Seconds,
             );
-            let mut rng = StdRng::from_os_rng();
+            let mut rng = rand::make_rng::<StdRng>();
 
             for t_sec in [0, 5, 10] {
                 let t = Duration::from_secs(t_sec);
