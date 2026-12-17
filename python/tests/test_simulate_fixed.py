@@ -1,4 +1,7 @@
+import sys
+import sysconfig
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from opencct import (
@@ -51,6 +54,33 @@ class SimulateFixedTests(unittest.TestCase):
 
 
 class SimulateTests(unittest.TestCase):
+    def test_runs_concurrent_simulations_with_shared_distributions(self) -> None:
+        if sysconfig.get_config_var("Py_GIL_DISABLED"):
+            is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
+            assert is_gil_enabled is not None
+            self.assertFalse(is_gil_enabled())
+
+        arrival = Exponential(rate=0.5, unit=TimeUnit.SECONDS)
+        service = Constant(3)
+
+        def staffing_run(seed: int) -> SimulationResult:
+            return simulate(
+                arrival_distributions=(arrival,),
+                agents_per_type=(2,),
+                service_distributions=((service,),),
+                cutoff=500.0,
+                seed=seed,
+            )
+
+        seeds = range(8)
+        expected = [staffing_run(seed).to_columns() for seed in seeds]
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            actual = [
+                result.to_columns() for result in executor.map(staffing_run, seeds)
+            ]
+
+        self.assertEqual(actual, expected)
+
     def test_timedelta_durations_preserve_microseconds_at_the_cutoff(self) -> None:
         interval = Constant(timedelta(microseconds=5))
         result = simulate(

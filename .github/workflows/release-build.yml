@@ -6,6 +6,7 @@ on:
     tags: ['v*']
     paths:
       - .github/workflows/release-build.yml
+      - .github/scripts/build-test-wheels.sh
       - Cargo.toml
       - Cargo.lock
       - bindings/python/Cargo.toml
@@ -77,6 +78,11 @@ jobs:
     name: Python wheel (${{ matrix.platform }})
     needs: sources
     runs-on: ${{ matrix.runner }}
+    env:
+      BUILD_CONTAINER: ${{ matrix.container }}
+      RUST_TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: stable
+      WHEEL_COMPATIBILITY: ${{ matrix.compatibility || 'pypi' }}
     strategy:
       fail-fast: false
       matrix:
@@ -84,57 +90,60 @@ jobs:
           - platform: linux-x86_64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            manylinux: "2_28"
-            interpreter: python3.11
+            compatibility: manylinux2014
+            container: quay.io/pypa/manylinux2014_x86_64
           - platform: linux-arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            manylinux: "2_28"
-            interpreter: python3.11
+            compatibility: manylinux2014
+            container: quay.io/pypa/manylinux2014_aarch64
+          - platform: linux-armv7
+            runner: ubuntu-24.04
+            target: armv7-unknown-linux-gnueabihf
+            compatibility: manylinux_2_31
+            container: quay.io/pypa/manylinux_2_31_armv7l
           - platform: musllinux-x86_64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-            manylinux: musllinux_1_2
+            compatibility: musllinux_1_2
             container: quay.io/pypa/musllinux_1_2_x86_64
-            interpreter: python3.11
           - platform: musllinux-arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            manylinux: musllinux_1_2
+            compatibility: musllinux_1_2
             container: quay.io/pypa/musllinux_1_2_aarch64
-            interpreter: python3.11
           - platform: macos-arm64
             runner: macos-15
             target: aarch64-apple-darwin
-            manylinux: "off"
-            interpreter: python
           - platform: macos-x86_64
             runner: macos-15-intel
             target: x86_64-apple-darwin
-            manylinux: "off"
-            interpreter: python
           - platform: windows-x86_64
             runner: windows-2025
             target: x86_64-pc-windows-msvc
-            manylinux: "off"
-            interpreter: python
           - platform: windows-arm64
             runner: windows-11-arm
             target: aarch64-pc-windows-msvc
-            manylinux: "off"
-            interpreter: python
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Install uv and activate Python 3.11
-        if: ${{ matrix.manylinux != 'musllinux_1_2' }}
+      - name: Install uv
+        if: ${{ !matrix.container }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
-          python-version: "3.11"
-          activate-environment: true
+
+      - name: Install stable Rust
+        if: ${{ !matrix.container }}
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Enable ARMv7 emulation
+        if: ${{ matrix.platform == 'linux-armv7' }}
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm
 
       - name: Download the Python source distribution
         uses: actions/download-artifact@v8
@@ -148,40 +157,36 @@ jobs:
           mkdir release-source
           tar -xzf dist/opencct-*.tar.gz --strip-components=1 -C release-source
 
-      - name: Build the wheel from the source distribution
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          maturin-version: v1.16.0
-          rust-toolchain: stable
-          working-directory: release-source
-          target: ${{ matrix.target }}
-          manylinux: ${{ matrix.manylinux }}
-          container: ${{ matrix.container }}
-          args: --release --locked --compatibility pypi -i ${{ matrix.interpreter }} --out wheelhouse
-
-      - name: Test the installed wheel
-        if: ${{ matrix.manylinux != 'musllinux_1_2' }}
+      - name: Build and test the wheels
+        if: ${{ !matrix.container }}
         shell: bash
-        run: |
-          uv sync --locked --only-dev
-          uv pip install --no-deps release-source/wheelhouse/opencct-*.whl
-          uv run --no-sync python -I -m pytest
+        run: bash .github/scripts/build-test-wheels.sh
 
-      - name: Test the installed wheel on Alpine
-        if: ${{ matrix.manylinux == 'musllinux_1_2' }}
+      - name: Build and test the wheels in the Linux compatibility image
+        if: ${{ matrix.container }}
         run: |
-          docker run --rm \
-            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace,readonly" \
+          platform_args=()
+          if [[ "$RUST_TARGET" == armv7-unknown-linux-gnueabihf ]]; then
+            platform_args=(--platform linux/arm/v7)
+          fi
+          docker run --rm "${platform_args[@]}" \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace" \
             --workdir /workspace \
-            --env UV_PYTHON=/usr/local/bin/python3.11 \
+            --env BUILD_CONTAINER --env RUST_TARGET --env RUSTUP_TOOLCHAIN --env WHEEL_COMPATIBILITY \
             --env UV_PROJECT_ENVIRONMENT=/tmp/opencct-venv \
-            --entrypoint /bin/sh ghcr.io/astral-sh/uv:0.13.17-python3.11-alpine -ec '
-              uv sync --locked --only-dev
-              uv pip install --python /tmp/opencct-venv/bin/python --no-deps release-source/wheelhouse/opencct-*.whl
-              uv run --no-sync python -I -m pytest -p no:cacheprovider
+            --entrypoint /bin/bash "$BUILD_CONTAINER" -euo pipefail -c '
+              export PATH="$HOME/.cargo/bin:/tmp/wheel-tools/bin:$PATH"
+              if ! command -v rustup >/dev/null; then
+                curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+              fi
+              rustup toolchain install stable --profile minimal --no-self-update
+              rustup target add "$RUST_TARGET"
+              /opt/python/cp311-cp311/bin/python -m venv /tmp/wheel-tools
+              python -m pip install --only-binary=:all: uv==0.13.17
+              bash .github/scripts/build-test-wheels.sh
             '
 
-      - name: Upload the tested wheel
+      - name: Upload the tested wheels
         uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.platform }}
