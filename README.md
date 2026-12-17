@@ -2,10 +2,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/opencct)](https://pypi.org/project/opencct/)
 [![crates.io](https://img.shields.io/crates/v/opencct)](https://crates.io/crates/opencct)
+[![conda-forge](https://img.shields.io/conda/vn/conda-forge/opencct?label=conda-forge)](https://anaconda.org/conda-forge/opencct)
 [![CI](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/jCodingStuff/opencct/actions/workflows/ci.yml?query=branch%3Amain)
 [![Rust coverage](https://codecov.io/gh/jCodingStuff/opencct/branch/main/graph/badge.svg?flag=rust)](https://app.codecov.io/gh/jCodingStuff/opencct/tree/main)
 [![Python docs](https://app.readthedocs.org/projects/opencct/badge/?version=latest)](https://opencct.readthedocs.io/en/latest/)
-[![Rust docs](https://docs.rs/opencct/badge.svg)](https://docs.rs/opencct/)
+[![Rust docs](https://img.shields.io/docsrs/opencct)](https://docs.rs/opencct/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/jCodingStuff/opencct/blob/main/LICENSE)
 
 `opencct` is a discrete-event simulator for call centers with Rust and Python interfaces. It models multiple call types and agent skill groups, with configurable arrival and service time distributions. You can inspect individual calls and final agent states, or export the call records to CSV or JSON.
