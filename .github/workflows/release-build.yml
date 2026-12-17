@@ -1,0 +1,251 @@
+name: Release build
+
+on:
+  push:
+    branches: [dev]
+    tags: ['v*']
+    paths:
+      - .github/workflows/release-build.yml
+      - .github/scripts/build-test-wheels.sh
+      - Cargo.toml
+      - Cargo.lock
+      - bindings/python/Cargo.toml
+      - pyproject.toml
+      - uv.lock
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: Rust crate and Python source distribution
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and select Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          python-version: "3.11"
+
+      - name: Check that the release tag matches both package versions
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import os
+          import tomllib
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          for manifest in ("Cargo.toml", "bindings/python/Cargo.toml"):
+              with open(manifest, "rb") as file:
+                  version = tomllib.load(file)["package"]["version"]
+              if tag != f"v{version}":
+                  raise SystemExit(f"Release tag {tag} must match {manifest} version {version}")
+          PY
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Package and verify the Rust crate
+        run: cargo package --locked -p opencct
+
+      - name: Build the Python source distribution
+        run: uv build --sdist --out-dir dist
+
+      - name: Upload the Rust crate
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-crate
+          path: target/package/opencct-*.crate
+          if-no-files-found: error
+
+      - name: Upload the Python source distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-sdist
+          path: dist/opencct-*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: Python wheel (${{ matrix.platform }})
+    needs: sources
+    runs-on: ${{ matrix.runner }}
+    env:
+      BUILD_CONTAINER: ${{ matrix.container }}
+      RUST_TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: stable
+      WHEEL_COMPATIBILITY: ${{ matrix.compatibility || 'pypi' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            compatibility: manylinux2014
+            container: quay.io/pypa/manylinux2014_x86_64
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            compatibility: manylinux2014
+            container: quay.io/pypa/manylinux2014_aarch64
+          - platform: linux-armv7
+            runner: ubuntu-24.04
+            target: armv7-unknown-linux-gnueabihf
+            compatibility: manylinux_2_31
+            container: quay.io/pypa/manylinux_2_31_armv7l
+          - platform: musllinux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            compatibility: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_x86_64
+          - platform: musllinux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            compatibility: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_aarch64
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: macos-x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - platform: windows-x86_64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - platform: windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        if: ${{ !matrix.container }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+
+      - name: Install stable Rust
+        if: ${{ !matrix.container }}
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Enable ARMv7 emulation
+        if: ${{ matrix.platform == 'linux-armv7' }}
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm
+
+      - name: Download the Python source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: python-sdist
+          path: dist
+
+      - name: Extract the Python source distribution
+        shell: bash
+        run: |
+          mkdir release-source
+          tar -xzf dist/opencct-*.tar.gz --strip-components=1 -C release-source
+
+      - name: Build and test the wheels
+        if: ${{ !matrix.container }}
+        shell: bash
+        run: bash .github/scripts/build-test-wheels.sh
+
+      - name: Build and test the wheels in the Linux compatibility image
+        if: ${{ matrix.container }}
+        run: |
+          platform_args=()
+          if [[ "$RUST_TARGET" == armv7-unknown-linux-gnueabihf ]]; then
+            platform_args=(--platform linux/arm/v7)
+          fi
+          docker run --rm "${platform_args[@]}" \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace" \
+            --workdir /workspace \
+            --env BUILD_CONTAINER --env RUST_TARGET --env RUSTUP_TOOLCHAIN --env WHEEL_COMPATIBILITY \
+            --env UV_PROJECT_ENVIRONMENT=/tmp/opencct-venv \
+            --entrypoint /bin/bash "$BUILD_CONTAINER" -euo pipefail -c '
+              export PATH="$HOME/.cargo/bin:/tmp/wheel-tools/bin:$PATH"
+              if ! command -v rustup >/dev/null; then
+                curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+              fi
+              rustup toolchain install stable --profile minimal --no-self-update
+              rustup target add "$RUST_TARGET"
+              /opt/python/cp311-cp311/bin/python -m venv /tmp/wheel-tools
+              python -m pip install --only-binary=:all: uv==0.13.17
+              bash .github/scripts/build-test-wheels.sh
+            '
+
+      - name: Upload the tested wheels
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: release-source/wheelhouse/opencct-*.whl
+          if-no-files-found: error
+
+  publish-pypi:
+    name: Publish to PyPI
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [sources, wheels]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/opencct/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the Python source distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: python-sdist
+          path: dist
+
+      - name: Download the tested wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  publish-crates-io:
+    name: Publish to crates.io
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [sources, wheels]
+    runs-on: ubuntu-24.04
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/opencct
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Authenticate to crates.io
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish the Rust crate
+        run: cargo publish --locked -p opencct
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}

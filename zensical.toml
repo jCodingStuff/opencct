@@ -1,0 +1,22 @@
+[project]
+site_name = "OpenCCT"
+site_description = "Discrete-event simulation of call centers"
+repo_url = "https://github.com/jCodingStuff/opencct"
+nav = [
+    { Home = "index.md" },
+    { "Python quickstart" = "python/quickstart.md" },
+    { "Python API reference" = "python/api.md" },
+]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["python"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+allow_inspection = false
+heading_level = 3
+merge_init_into_class = true
+show_if_no_docstring = true
+show_root_full_path = false
+show_root_heading = true
+show_signature_annotations = true
+show_source = false
