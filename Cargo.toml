@@ -1,6 +1,6 @@
 [package]
 name = "opencct"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["Julián Marrades <julian@marrad.es>"]
 description = "Utilities for Call Center simulation and optimal staffing."
