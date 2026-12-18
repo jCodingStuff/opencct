@@ -34,7 +34,7 @@ OpenCCT is currently under active development. APIs are subject to change, and w
    pre-commit install
    ```
 
-   The hooks run `cargo fmt`, `cargo check`, and `cargo clippy` for Rust changes and `actionlint` for GitHub Actions workflow changes.
+   The hooks run `cargo fmt`, `cargo check`, and `cargo clippy` for Rust changes, Ruff linting and formatting for Python files and stubs, and `actionlint` for GitHub Actions workflow changes.
 
 3. **Build the project:**
    ```bash
@@ -162,8 +162,8 @@ Install the Python binding and its development tools with [uv](https://docs.astr
 
 ```sh
 uv sync --locked --python 3.12
-uv run --locked ruff format --check
-uv run --locked ruff check
+uv run --locked ruff format --check python examples
+uv run --locked ruff check python examples
 uv run --locked ty check
 uv run --locked pytest
 ```
