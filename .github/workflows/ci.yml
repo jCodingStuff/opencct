@@ -100,5 +100,13 @@ jobs:
           uv sync --locked --only-dev
           uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/wheels/opencct-*.whl
 
+      - name: Lint and check Python formatting
+        run: |
+          .venv/bin/ruff check python examples
+          .venv/bin/ruff format --check python examples
+
+      - name: Check Python types
+        run: .venv/bin/ty check
+
       - name: Test the installed wheel
         run: .venv/bin/python -I -m pytest
