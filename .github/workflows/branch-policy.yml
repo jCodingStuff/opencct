@@ -1,0 +1,80 @@
+name: Branch policy
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  issues: read
+
+jobs:
+  branch-policy:
+    name: Branch policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate the source branch and tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
+              pull_request = json.load(file)["pull_request"]
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          base = pull_request["base"]["ref"]
+          head = pull_request["head"]
+          branch = head["ref"]
+          same_repository = (head.get("repo") or {}).get("full_name") == repository
+
+          if base == "main":
+              if not same_repository:
+                  raise SystemExit("Release and hotfix PRs must originate in the OpenCCT repository.")
+              if branch == "dev":
+                  raise SystemExit(0)
+              branch_types = "hotfix"
+              example = "hotfix/57-cutoff-rounding"
+          else:
+              author = pull_request["user"]
+              if (
+                  same_repository
+                  and author["login"] == "dependabot[bot]"
+                  and author["type"] == "Bot"
+                  and branch.startswith("dependabot/")
+              ):
+                  raise SystemExit(0)
+              branch_types = "feature|fix|docs|refactor|chore|test|ci"
+              example = "fix/57-cutoff-rounding"
+
+          match = re.fullmatch(rf"(?:{branch_types})/([1-9][0-9]*)-[a-z0-9]+(?:-[a-z0-9]+)*", branch)
+          if match is None:
+              raise SystemExit(f"Use a branch like {example}. Allowed types are {branch_types.replace('|', ', ')}.")
+
+          issue_number = match[1]
+          references = re.findall(
+              r"^Refs[ \t]+#([1-9][0-9]*)[ \t]*\r?$",
+              pull_request.get("body") or "",
+              flags=re.MULTILINE,
+          )
+          if issue_number not in references:
+              raise SystemExit(f"Add a line with 'Refs #{issue_number}' to the PR description.")
+
+          response = subprocess.run(
+              ["gh", "api", f"repos/{repository}/issues/{issue_number}"],
+              capture_output=True,
+              text=True,
+          )
+          if response.returncode != 0:
+              raise SystemExit(f"Could not verify issue #{issue_number} in {repository}. {response.stderr.strip()}")
+          issue = json.loads(response.stdout)
+          issue_url = f"{os.environ['GITHUB_API_URL']}/repos/{repository}/issues/{issue_number}"
+          if issue["url"].casefold() != issue_url.casefold():
+              raise SystemExit(f"Issue #{issue_number} must belong to {repository}.")
+          if "pull_request" in issue:
+              raise SystemExit(f"#{issue_number} identifies a pull request. Reference an OpenCCT issue instead.")
+          PY

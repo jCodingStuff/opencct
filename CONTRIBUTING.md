@@ -22,6 +22,12 @@ OpenCCT is currently under active development. APIs are subject to change, and w
    cd opencct
    ```
 
+   In a fork, add the OpenCCT repository as the `upstream` remote.
+
+   ```bash
+   git remote add upstream https://github.com/jCodingStuff/opencct.git
+   ```
+
 2. **Install pre-commit hooks:**
    ```bash
    pip install pre-commit
@@ -66,9 +72,10 @@ cargo test
 
 ### Branching Strategy
 
-- `main`: Stable releases
-- `dev`: Active development branch
-- Feature branches: Create from `dev` with descriptive names (e.g., `feature/acd-routing`, `fix/exponential-sampling`)
+- `main` holds stable releases. Release PRs come from `dev` in the OpenCCT repository.
+- `dev` is the integration branch. Start work from `dev` and open a PR back into it.
+- Name your work branch `<type>/<issue>-<description>`, such as `feature/42-acd-routing` or `fix/57-exponential-sampling`. Use `feature`, `fix`, `docs`, `refactor`, `chore`, `test`, or `ci` as the type and lowercase words separated by hyphens in the description.
+- Dependabot PRs from the OpenCCT repository can use their generated branch names when targeting `dev`.
 
 ### Commit Messages
 
@@ -84,30 +91,29 @@ Add ACD routing with priority matrix
 
 ### Pull Request Process
 
-1. **Create a feature branch from `dev`:**
+1. **Start from an OpenCCT issue and create a branch from `dev`.** For issue `#42`, create a branch like this.
    ```bash
-   git checkout dev
-   git pull origin dev
-   git checkout -b feature/your-feature-name
+   git fetch upstream dev
+   git switch -c feature/42-acd-routing upstream/dev
    ```
+   If you work directly in the OpenCCT repository, use `origin` in place of `upstream`.
 
-2. **Make your changes and commit:**
+2. **Make your changes and commit.**
    - Pre-commit hooks will run automatically
    - Ensure all tests pass: `cargo test`
 
-3. **Push to your fork:**
+3. **Push your branch.**
    ```bash
-   git push origin feature/your-feature-name
+   git push -u origin feature/42-acd-routing
    ```
 
-4. **Open a Pull Request:**
-   - Target the `dev` branch (not `main`)
-   - Provide a clear description of the changes
-   - Reference any related issues
+4. **Open a PR into OpenCCT's `dev` branch.** Explain the change and include `Refs #42` on its own line in the description. Use the same issue number as the branch.
 
-5. **Code Review:**
-   - Address any feedback from reviewers
-   - Keep your branch up to date with `dev`
+5. **Wait for the required checks and address review feedback.** Keep your branch up to date with `dev`.
+
+### Hotfixes
+
+For an urgent fix to a published release, create `hotfix/<issue>-<description>` from `main` in the OpenCCT repository. Open a PR into `main` with the matching `Refs #<issue>` line. Review the diff, run the usual checks, and bump both package versions and the Cargo lockfile for the patch release. After merging and tagging the release, bring the patch into `dev` through a `fix/<issue>-<description>` PR that references the same issue.
 
 ## Testing
 
