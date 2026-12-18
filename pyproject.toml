@@ -6,13 +6,48 @@ build-backend = "maturin"
 name = "opencct"
 dynamic = ["version"]
 description = "Discrete-event simulation of call centers"
+authors = [{ name = "Julián Marrades", email = "julian@marrad.es" }]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE"]
+keywords = [
+    "call-center",
+    "contact-center",
+    "discrete-event-simulation",
+    "operations-research",
+    "queueing",
+    "simulation",
+    "staffing",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 
 [project.urls]
+Documentation = "https://opencct.readthedocs.io/en/stable/"
 Repository = "https://github.com/jCodingStuff/opencct"
+Issues = "https://github.com/jCodingStuff/opencct/issues"
+Changelog = "https://github.com/jCodingStuff/opencct/releases"
+"Rust API reference" = "https://docs.rs/opencct/"
 
 [dependency-groups]
 dev = [
