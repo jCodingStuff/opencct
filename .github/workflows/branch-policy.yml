@@ -6,7 +6,13 @@ on:
     types: [opened, reopened, synchronize, edited]
 
 permissions:
+  contents: read
   issues: read
+  pull-requests: read
+
+concurrency:
+  group: branch-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   branch-policy:
@@ -57,12 +63,15 @@ jobs:
 
           issue_number = match[1]
           references = re.findall(
-              r"^Refs[ \t]+#([1-9][0-9]*)[ \t]*\r?$",
+              r"^(Refs|Closes)[ \t]+#([1-9][0-9]*)[ \t]*\r?$",
               pull_request.get("body") or "",
-              flags=re.MULTILINE,
+              flags=re.IGNORECASE | re.MULTILINE,
           )
-          if issue_number not in references:
-              raise SystemExit(f"Add a line with 'Refs #{issue_number}' to the PR description.")
+          dispositions = {keyword.lower() for keyword, number in references if number == issue_number}
+          if base == "main" and dispositions != {"closes"}:
+              raise SystemExit(f"Use 'Closes #{issue_number}' for the hotfix's tracking issue in the PR description.")
+          if base == "dev" and len(dispositions) != 1:
+              raise SystemExit(f"Use one tracking line: 'Refs #{issue_number}' for progress or 'Closes #{issue_number}' for completion.")
 
           response = subprocess.run(
               ["gh", "api", f"repos/{repository}/issues/{issue_number}"],
@@ -77,4 +86,44 @@ jobs:
               raise SystemExit(f"Issue #{issue_number} must belong to {repository}.")
           if "pull_request" in issue:
               raise SystemExit(f"#{issue_number} identifies a pull request. Reference an OpenCCT issue instead.")
+
+          if base == "main":
+              raise SystemExit(0)
+
+          owner, repo = repository.split("/", 1)
+          query = """
+          query ($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                      commits(first: 100, after: $endCursor) {
+                          nodes { commit { message } }
+                          pageInfo { hasNextPage endCursor }
+                      }
+                  }
+              }
+          }
+          """
+          response = subprocess.run(
+              [
+                  "gh", "api", "graphql", "--paginate", "--slurp",
+                  "-f", f"query={query}",
+                  "-f", f"owner={owner}",
+                  "-f", f"repo={repo}",
+                  "-F", f"number={pull_request['number']}",
+              ],
+              capture_output=True,
+              text=True,
+          )
+          if response.returncode != 0:
+              raise SystemExit(f"Could not inspect the PR's commit messages. {response.stderr.strip()}")
+          messages = [
+              node["commit"]["message"]
+              for page in json.loads(response.stdout)
+              for node in page["data"]["repository"]["pullRequest"]["commits"]["nodes"]
+          ]
+          closing_line = re.compile(rf"^Closes[ \t]+#{issue_number}[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
+          if dispositions == {"closes"} and not any(closing_line.search(message) for message in messages):
+              raise SystemExit(f"Add 'Closes #{issue_number}' on its own line in a commit message before merging.")
+          if dispositions == {"refs"} and any(closing_line.search(message) for message in messages):
+              raise SystemExit(f"A commit already says 'Closes #{issue_number}'. Match it in the PR description or remove it from the commit for partial work.")
           PY

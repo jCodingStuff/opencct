@@ -107,13 +107,18 @@ Add ACD routing with priority matrix
    git push -u origin feature/42-acd-routing
    ```
 
-4. **Open a PR into OpenCCT's `dev` branch.** Explain the change and include `Refs #42` on its own line in the description. Use the same issue number as the branch.
+4. **Open a PR into OpenCCT's `dev` branch.** Explain the change and use the issue number from your branch on its own line in the description.
+
+   - Use `Refs #42` when the PR advances an issue. Keep closing keywords for the PR that finishes it.
+   - Use `Closes #42` when the PR completes the issue. Put `Closes #42` on its own line in a commit message too.
 
 5. **Wait for the required checks and address review feedback.** Keep your branch up to date with `dev`.
 
+Use **Create a merge commit** for work PRs into `dev` and promotion PRs into `main`. This carries the original commit messages to `main`, where GitHub closes the issues flagged by `Closes`.
+
 ### Hotfixes
 
-For an urgent fix to a published release, create `hotfix/<issue>-<description>` from `main` in the OpenCCT repository. Open a PR into `main` with the matching `Refs #<issue>` line. Review the diff, run the usual checks, and bump both package versions and the Cargo lockfile for the patch release. After merging and tagging the release, bring the patch into `dev` through a `fix/<issue>-<description>` PR that references the same issue.
+For an urgent fix to a published release, create `hotfix/<issue>-<description>` from `main` in the OpenCCT repository. Open a PR into `main` with the matching `Closes #<issue>` line in the description. Review the diff, run the usual checks, and bump both package versions and the Cargo lockfile for the patch release. After merging and tagging the release, bring the patch into `dev` through a `fix/<issue>-<description>` PR that references the same issue with `Refs #<issue>`.
 
 ## Testing
 
